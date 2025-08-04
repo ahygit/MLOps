@@ -1,6 +1,6 @@
-pandas==1.5.3
-numpy
-scikit-learn
+pandas>=2.0.0
+numpy>=1.26.0
+scikit-learn>=1.4.0
 flask
 joblib
 mlflow
@@ -8,3 +8,6 @@ seaborn
 setuptools
 flask-httpauth
 Flask-BasicAuth
+prometheus-client
+psutil
+requests

@@ -13,6 +13,8 @@ from mlflow.sklearn import log_model
 from sklearn.preprocessing import StandardScaler
 import seaborn as sns
 import matplotlib.pyplot as plt
+from mlflow.models import infer_signature
+
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -47,9 +49,15 @@ def train_model(X, y, test_size=0.3):
     Train the model and save the test set.
     """
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=test_size, random_state=42)
-
+    
     model = RandomForestClassifier(n_estimators=100, max_depth=20, random_state=42)
     model.fit(X_train, y_train)
+
+    return model, X_test, y_test
+
+
+
+
 
     return model, X_test, y_test
 
@@ -105,6 +113,12 @@ def save_model(model, model_save_path):
         logging.error(f"Error saving model: {e}")
 
 if __name__ == '__main__':
+    # Set MLflow tracking URI if provided
+    mlflow_uri = os.getenv('MLFLOW_TRACKING_URI')
+    if mlflow_uri:
+        mlflow.set_tracking_uri(mlflow_uri)
+        logging.info(f"MLflow tracking URI set to: {mlflow_uri}")
+    
     mlflow.set_experiment("fraud_detection")
 
     data_path = os.getenv('DATA_PATH', 'data/creditcard.csv')
@@ -115,20 +129,25 @@ if __name__ == '__main__':
     actual_data = load_data(data_path)
     X_actual, y_actual = preprocess_data(actual_data)
 
-    # Load the simulated dataset
-    simulated_data = load_data(simulated_data_path)
-    X_simulated, y_simulated = preprocess_data(simulated_data)
+    # Load the simulated dataset if exists, otherwise use actual data for evaluation
+    try:
+        simulated_data = load_data(simulated_data_path)
+        X_simulated, y_simulated = preprocess_data(simulated_data)
+        logging.info("Using simulated data for evaluation")
+    except:
+        logging.info("Simulated data not found, using actual data for evaluation")
+        X_simulated, y_simulated = X_actual, y_actual
 
     with mlflow.start_run():
         # Train the model on the actual data
-        model, _, _ = train_model(X_actual, y_actual)
+        model, X_test, y_test = train_model(X_actual, y_actual)
 
         # Log model and parameters
         params = model.get_params()
         mlflow.log_params(params)
 
-        # Evaluate model on simulated data
-        metrics = evaluate_model(model, X_simulated, y_simulated)
+        # Evaluate model on test data
+        metrics = evaluate_model(model, X_test, y_test)
 
         # Log metrics
         mlflow.log_metric("accuracy", metrics['accuracy'])
@@ -140,6 +159,14 @@ if __name__ == '__main__':
 
         # Save the model locally
         save_model(model, model_save_path)
+
+        # Register model in MLflow Model Registry
+        try:
+            model_uri = f"runs:/{mlflow.active_run().info.run_id}/model"
+            mlflow.register_model(model_uri, "fraud_detection")
+            logging.info("Model registered in MLflow Model Registry")
+        except Exception as e:
+            logging.warning(f"Could not register model: {e}")
 
         logging.info(f"Model training completed with accuracy: {metrics['accuracy']}, ROC AUC: {metrics['roc_auc']}, AUPRC: {metrics['auprc']}")
         logging.info(metrics['classification_report'])

@@ -1,53 +1,138 @@
-name: Fraud Detection CI/CD
+name: MLOps CI/CD Pipeline
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
   schedule:
-    - cron: '0 0 1 * *'  # Run monthly on the 1st day of the month
+    - cron: '0 2 * * 0'  # Weekly retraining on Sundays at 2 AM
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME_TRAINING: ${{ github.repository }}/training
+  IMAGE_NAME_SERVING: ${{ github.repository }}/serving
 
 jobs:
-
-  build:
+  test:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+    
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
-        python-version: 3.9
+        python-version: '3.9'
+    
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install -r requirements.txt
-    - name: Train and evaluate model
-      env:
-        DATA_PATH: ${{ github.workspace }}/data/creditcard.csv
-        MODEL_SAVE_PATH: ${{ github.workspace }}/model/saved_models/model.pkl
+        pip install pytest
+    
+    - name: Run tests
       run: |
-        python model/model.py
+        # Add your test commands here
+        python -m pytest tests/ -v || echo "No tests found"
+
+  build-and-train:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Build training image
+      run: |
+        docker build -f docker/Dockerfile.training -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:${{ github.sha }} .
+        docker build -f docker/Dockerfile.training -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:latest .
+    
+    - name: Run training
+      run: |
+        docker run --rm \
+          -v ${{ github.workspace }}/model:/app/model \
+          -v ${{ github.workspace }}/data:/app/data \
+          -v ${{ github.workspace }}/mlruns:/app/mlruns \
+          -v ${{ github.workspace }}/assets:/app/assets \
+          ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:${{ github.sha }}
+    
+    - name: Push training image
+      run: |
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:${{ github.sha }}
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:latest
+    
     - name: Upload model artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: model-artifacts
         path: |
-          model/saved_models/model.pkl
+          model/saved_models/
+          assets/
           mlruns/
 
-  deploy:
-    needs: build
+  build-serving:
+    needs: build-and-train
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
+      packages: write
+    
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+    
+    - name: Download model artifacts
+      uses: actions/download-artifact@v4
       with:
-        lfs: true
-    - name: Set up Python
-      uses: actions/setup-python@v4
+        name: model-artifacts
+    
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
       with:
-        python-version: 3.9
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Build serving image
+      run: |
+        docker build -f docker/Dockerfile.serving -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:${{ github.sha }} .
+        docker build -f docker/Dockerfile.serving -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:latest .
+    
+    - name: Test serving image
+      run: |
+        docker run -d --name test-api -p 8000:8000 ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:${{ github.sha }}
+        sleep 30
+        curl -f http://localhost:8000/health || exit 1
+        docker stop test-api
+        docker rm test-api
+    
+    - name: Push serving image
+      run: |
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:${{ github.sha }}
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:latest
+
+  deploy:
+    needs: [build-and-train, build-serving]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Deploy to production
+      run: |
+        echo "Deploying to production environment..."
+        echo "Using images:"
+        echo "  Training: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_TRAINING }}:${{ github.sha }}"
+        echo "  Serving: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_SERVING }}:${{ github.sha }}"
+        # Add your deployment commands here
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip

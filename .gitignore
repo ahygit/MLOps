@@ -119,6 +119,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+test_env/
 
 # Spyder project settings
 .spyderproject
@@ -153,3 +154,54 @@ cython_debug/
 .vscode/
 mlruns/
 /myenv
+
+# ----------------------------------------
+# ✅ Additions for MLOps and Python projects
+# ----------------------------------------
+
+# Virtual environments (custom name)
+mlops_venv/
+
+# ML artifacts
+checkpoints/
+runs/
+tensorboard/
+wandb/
+mlruns/  # already present
+
+# Data files
+*.csv
+*.tsv
+*.json
+*.xlsx
+*.h5
+*.pkl
+*.joblib
+*.db
+*.sqlite
+*.npy
+*.npz
+*.pt
+*.onnx
+
+# Logs and temp files
+*.log
+*.bak
+*.tmp
+
+# Azure ML (optional)
+aml_config/
+logs/
+outputs/
+*.azureml/
+
+# Additional editor configs
+*.sublime-project
+*.sublime-workspace
+
+# Ignore root-level virtual env (already present as /myenv)
+myenv/
+
+# ----------------------------------------
+# End of additions
+# ----------------------------------------

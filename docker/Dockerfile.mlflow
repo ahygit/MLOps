@@ -1,0 +1,24 @@
+# MLflow Tracking Server Dockerfile
+FROM python:3.9-slim
+
+WORKDIR /app
+
+# Install MLflow and dependencies
+RUN pip install mlflow[extras] psycopg2-binary
+
+# Create directories for MLflow
+RUN mkdir -p /mlflow/artifacts
+
+# Expose MLflow port
+EXPOSE 5000
+
+# Set environment variables
+ENV MLFLOW_BACKEND_STORE_URI=sqlite:///mlflow/mlflow.db
+ENV MLFLOW_DEFAULT_ARTIFACT_ROOT=/mlflow/artifacts
+
+# Run MLflow server
+CMD ["mlflow", "server", \
+     "--backend-store-uri", "sqlite:///mlflow/mlflow.db", \
+     "--default-artifact-root", "/mlflow/artifacts", \
+     "--host", "0.0.0.0", \
+     "--port", "5000"]
